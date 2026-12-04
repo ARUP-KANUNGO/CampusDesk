@@ -1,4 +1,4 @@
-# CampusDesk — Student Management System
+# CampusDesk — Student Management System 
 
 A lightweight student management dashboard for small colleges and educational institutions. Administrators can manage students, courses, and departments through a clean, responsive interface with real authentication and full database-backed persistence.
 
