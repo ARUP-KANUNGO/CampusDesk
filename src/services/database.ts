@@ -76,17 +76,21 @@ export interface DashboardStats {
 export async function getDepartments(): Promise<Department[]> {
   const [deptRes, countsRes] = await Promise.all([
     supabase.from('departments').select('*').order('name'),
-    supabase.from('students').select('department_id'),
+    supabase.rpc('get_department_counts'),
   ]);
   if (deptRes.error) throw deptRes.error;
-  const counts = new Map<string, number>();
+  if (countsRes.error) throw countsRes.error;
+  const counts = new Map<string, { student_count: number; course_count: number }>();
   for (const row of countsRes.data ?? []) {
-    const key = row.department_id;
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(row.id, {
+      student_count: row.student_count ?? 0,
+      course_count: row.course_count ?? 0,
+    });
   }
   return (deptRes.data ?? []).map((d) => ({
     ...d,
-    student_count: counts.get(d.id) ?? 0,
+    student_count: counts.get(d.id)?.student_count ?? 0,
+    course_count: counts.get(d.id)?.course_count ?? 0,
   }));
 }
 
@@ -117,13 +121,23 @@ export async function updateDepartment(
 }
 
 export async function deleteDepartment(id: string): Promise<void> {
-  const { count, error } = await supabase
-    .from('students')
-    .select('id', { count: 'exact', head: true })
-    .eq('department_id', id);
-  if (error) throw error;
-  if ((count ?? 0) > 0) {
+  const [studentsRes, coursesRes] = await Promise.all([
+    supabase
+      .from('students')
+      .select('id', { count: 'exact', head: true })
+      .eq('department_id', id),
+    supabase
+      .from('courses')
+      .select('id', { count: 'exact', head: true })
+      .eq('department_id', id),
+  ]);
+  if (studentsRes.error) throw studentsRes.error;
+  if (coursesRes.error) throw coursesRes.error;
+  if ((studentsRes.count ?? 0) > 0) {
     throw new Error('Cannot delete: students are still assigned to this department.');
+  }
+  if ((coursesRes.count ?? 0) > 0) {
+    throw new Error('Cannot delete: courses still belong to this department.');
   }
   const { error: delError } = await supabase.from('departments').delete().eq('id', id);
   if (delError) throw delError;
@@ -137,13 +151,13 @@ export async function getCourses(): Promise<Course[]> {
       .from('courses')
       .select('*, department:department_id(id, name, code)')
       .order('name'),
-    supabase.from('students').select('course_id'),
+    supabase.rpc('get_course_counts'),
   ]);
   if (courseRes.error) throw courseRes.error;
+  if (countsRes.error) throw countsRes.error;
   const counts = new Map<string, number>();
   for (const row of countsRes.data ?? []) {
-    const key = row.course_id;
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(row.id, row.student_count ?? 0);
   }
   return ((courseRes.data ?? []) as Course[]).map((c) => ({
     ...c,
@@ -197,25 +211,11 @@ export interface StudentQueryResult {
   total: number;
 }
 
-export async function getStudents(
-  filters: StudentFilters = {},
-): Promise<StudentQueryResult> {
-  const {
-    search = '',
-    departmentId = '',
-    status = '',
-    sortBy = 'created_at',
-    sortDir = 'desc',
-    page = 1,
-    pageSize = 10,
-  } = filters;
-
-  let query = supabase
-    .from('students')
-    .select('*, department:department_id(id, name, code), course:course_id(id, name, code)', {
-      count: 'exact',
-    });
-
+function applyStudentFilters(
+  query: any,
+  filters: StudentFilters,
+): any {
+  const { search = '', departmentId = '', status = '' } = filters;
   if (search.trim()) {
     const term = search.trim().replace(/[%,()]/g, '');
     query = query.or(
@@ -224,15 +224,59 @@ export async function getStudents(
   }
   if (departmentId) query = query.eq('department_id', departmentId);
   if (status) query = query.eq('status', status);
+  return query;
+}
+
+const STUDENT_SELECT = '*, department:department_id(id, name, code), course:course_id(id, name, code)';
+
+export async function getStudents(
+  filters: StudentFilters = {},
+): Promise<StudentQueryResult> {
+  const {
+    sortBy = 'created_at',
+    sortDir = 'desc',
+    page = 1,
+    pageSize = 10,
+  } = filters;
+
+  let query = supabase
+    .from('students')
+    .select(STUDENT_SELECT, { count: 'exact' });
+
+  query = applyStudentFilters(query, filters);
 
   const from = (page - 1) * pageSize;
   query = query
     .order(sortBy, { ascending: sortDir === 'asc' })
+    .order('id', { ascending: true })
     .range(from, from + pageSize - 1);
 
   const { data, error, count } = await query;
   if (error) throw error;
   return { rows: (data ?? []) as Student[], total: count ?? 0 };
+}
+
+export async function exportStudents(
+  filters: StudentFilters = {},
+): Promise<Student[]> {
+  const BATCH = 1000;
+  const MAX = 50000;
+  const all: Student[] = [];
+  let from = 0;
+  while (from < MAX) {
+    let query = supabase.from('students').select(STUDENT_SELECT);
+    query = applyStudentFilters(query, filters);
+    const { data, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + BATCH - 1);
+    if (error) throw error;
+    const batch = (data ?? []) as Student[];
+    all.push(...batch);
+    if (batch.length < BATCH) break;
+    from += BATCH;
+  }
+  return all;
 }
 
 export async function getStudentById(id: string): Promise<Student | null> {
@@ -259,53 +303,17 @@ export interface StudentPayload {
   student_code?: string;
 }
 
-export async function createStudent(
-  payload: StudentPayload,
-  settings: AppSettings,
-): Promise<Student> {
-  let studentCode = payload.student_code?.trim();
-  if (!studentCode) {
-    if (!settings.auto_generate_student_id) {
-      throw new Error('Student ID is required (auto-generation is disabled).');
-    }
-    const next = await getNextStudentSequence();
-    studentCode = formatStudentCode(settings, next);
-  }
+export async function createStudent(payload: StudentPayload): Promise<Student> {
+  const studentCode = payload.student_code?.trim();
+  const insert = studentCode ? { ...payload, student_code: studentCode } : payload;
 
   const { data, error } = await supabase
     .from('students')
-    .insert({ ...payload, student_code: studentCode })
-    .select('*, department:department_id(id, name, code), course:course_id(id, name, code)')
+    .insert(insert)
+    .select(STUDENT_SELECT)
     .single();
   if (error) throw error;
-  await bumpStudentSequence();
   return data as Student;
-}
-
-async function getNextStudentSequence(): Promise<number> {
-  const { data, error } = await supabase
-    .from('settings')
-    .select('student_id_sequence')
-    .single();
-  if (error) throw error;
-  return data.student_id_sequence;
-}
-
-async function bumpStudentSequence(): Promise<void> {
-  const { data, error } = await supabase
-    .from('settings')
-    .select('student_id_sequence')
-    .single();
-  if (error) return;
-  await supabase
-    .from('settings')
-    .update({ student_id_sequence: (data.student_id_sequence ?? 1) + 1 })
-    .eq('single_row', 'single');
-}
-
-function formatStudentCode(settings: AppSettings, seq: number): string {
-  const pad = settings.student_id_padding || 4;
-  return `${settings.student_id_prefix}${String(seq).padStart(pad, '0')}`;
 }
 
 export async function updateStudent(
@@ -391,59 +399,36 @@ export async function updateSettings(payload: AppSettings): Promise<AppSettings>
 
 // ---------- Dashboard ----------
 
+interface DashboardStatsJson {
+  totalStudents: number | null;
+  activeStudents: number | null;
+  totalCourses: number | null;
+  totalDepartments: number | null;
+  studentsByDepartment: { name: string; count: number }[] | null;
+  enrollmentByYear: { year: string; count: number }[] | null;
+}
+
 export async function getDashboardStats(): Promise<DashboardStats> {
-  const [studentsRes, activeRes, coursesRes, departmentsRes, recentRes, byDeptRes, byYearRes] =
-    await Promise.all([
-      supabase.from('students').select('id', { count: 'exact', head: true }),
-      supabase
-        .from('students')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'Active'),
-      supabase.from('courses').select('id', { count: 'exact', head: true }),
-      supabase.from('departments').select('id', { count: 'exact', head: true }),
-      supabase
-        .from('students')
-        .select('*, department:department_id(id, name, code), course:course_id(id, name, code)')
-        .order('created_at', { ascending: false })
-        .limit(5),
-      supabase.from('students').select('department_id'),
-      supabase.from('students').select('enrollment_date'),
-    ]);
+  const [statsRes, recentRes] = await Promise.all([
+    supabase.rpc('get_dashboard_stats'),
+    supabase
+      .from('students')
+      .select(STUDENT_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(5),
+  ]);
+  if (statsRes.error) throw statsRes.error;
+  if (recentRes.error) throw recentRes.error;
 
-  const firstError = [studentsRes, activeRes, coursesRes, departmentsRes, recentRes].find(
-    (r) => r.error,
-  )?.error;
-  if (firstError) throw firstError;
-
-  const departments = await getDepartments();
-  const deptCount = new Map<string, number>();
-  for (const row of byDeptRes.data ?? []) {
-    const key = row.department_id;
-    if (key) deptCount.set(key, (deptCount.get(key) ?? 0) + 1);
-  }
-  const studentsByDepartment = departments.map((d) => ({
-    name: d.name,
-    count: deptCount.get(d.id) ?? 0,
-  }));
-
-  const yearCount = new Map<string, number>();
-  for (const row of byYearRes.data ?? []) {
-    if (row.enrollment_date) {
-      const year = row.enrollment_date.slice(0, 4);
-      yearCount.set(year, (yearCount.get(year) ?? 0) + 1);
-    }
-  }
-  const enrollmentByYear = [...yearCount.entries()]
-    .map(([year, count]) => ({ year, count }))
-    .sort((a, b) => a.year.localeCompare(b.year));
+  const stats = (statsRes.data ?? {}) as DashboardStatsJson;
 
   return {
-    totalStudents: studentsRes.count ?? 0,
-    activeStudents: activeRes.count ?? 0,
-    totalCourses: coursesRes.count ?? 0,
-    totalDepartments: departmentsRes.count ?? 0,
+    totalStudents: stats.totalStudents ?? 0,
+    activeStudents: stats.activeStudents ?? 0,
+    totalCourses: stats.totalCourses ?? 0,
+    totalDepartments: stats.totalDepartments ?? 0,
     recentStudents: (recentRes.data ?? []) as Student[],
-    studentsByDepartment,
-    enrollmentByYear,
+    studentsByDepartment: stats.studentsByDepartment ?? [],
+    enrollmentByYear: stats.enrollmentByYear ?? [],
   };
 }

@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Save, GraduationCap, IdCard } from 'lucide-react';
-import { getSettings, updateSettings, type AppSettings } from '@/services/database';
-import { useAsync, getErrorMessage } from '@/hooks/useAsync';
-import { Card, PageHeader, LoadingBlock, ErrorBlock } from '@/components/ui';
+import { updateSettings, type AppSettings } from '@/services/database';
+import { getErrorMessage } from '@/hooks/useAsync';
+import { useSettings } from '@/hooks/useSettings';
+import { Card, PageHeader, ErrorBlock } from '@/components/ui';
 import { Field, TextInput, Select } from '@/components/forms';
 
 const YEARS = ['2025-26', '2026-27', '2027-28', '2028-29'];
 
 export default function Settings() {
-  const { data, loading, error, refetch } = useAsync(() => getSettings(), []);
+  const { settings, error, refetch } = useSettings();
   const [form, setForm] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (data) setForm(data);
-  }, [data]);
+    if (settings) setForm(settings);
+  }, [settings]);
 
-  if (loading) return <LoadingBlock label="Loading settings…" />;
   if (error || !form) return <ErrorBlock message={error ?? 'Settings not found.'} />;
 
   function set<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
@@ -34,8 +34,7 @@ export default function Settings() {
     try {
       await updateSettings(form);
       toast.success('Settings saved');
-      refetch();
-    } catch (err) {
+      refetch();    } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
       setSaving(false);

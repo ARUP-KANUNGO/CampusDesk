@@ -8,9 +8,9 @@ import {
   updateStudent,
   deleteStudent,
   findStudentDuplicate,
+  exportStudents,
   type Student,
   type StudentFilters,
-  type AppSettings,
 } from '@/services/database';
 import { getCourses, getDepartments } from '@/services/database';
 import { StudentProfile } from '@/components/StudentProfile';
@@ -143,7 +143,7 @@ export default function Students() {
   async function handleExport() {
     setExporting(true);
     try {
-      const { rows: all } = await getStudents({ ...filters, page: 1, pageSize: 100000 });
+      const all = await exportStudents(filters);
       downloadCsv(
         `students-${new Date().toISOString().slice(0, 10)}.csv`,
         ['Student ID', 'Full Name', 'Email', 'Phone', 'Gender', 'Date of Birth', 'Department', 'Course', 'Enrollment Date', 'Academic Year', 'Status'],
@@ -161,7 +161,8 @@ export default function Students() {
           s.status,
         ]),
       );
-      toast.success(`Exported ${all.length} student${all.length === 1 ? '' : 's'} to CSV`);
+      const limited = all.length === 50000 ? ' (limited to 50,000)' : '';
+      toast.success(`Exported ${all.length} student${all.length === 1 ? '' : 's'} to CSV${limited}`);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {

@@ -21,14 +21,12 @@ import {
   Spinner,
 } from '@/components/ui';
 import { Field, TextInput, Select } from '@/components/forms';
-import { useSettings } from '@/hooks/useSettings';
 
 const DURATIONS = ['1 Year', '2 Years', '3 Years', '4 Years', '5 Years'];
 
 const EMPTY_FORM = { name: '', code: '', department_id: '', duration: '4 Years' };
 
 export default function Courses() {
-  const { refetch: bumpSettings } = useSettings();
   const departments = useAsync(() => getDepartments(), []);
   const { data, loading, error, refetch } = useAsync(() => getCourses(), []);
 
@@ -83,7 +81,6 @@ export default function Courses() {
         toast.success('Course added successfully');
       }
       setFormOpen(false);
-      bumpSettings();
       refetch();
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -99,7 +96,6 @@ export default function Courses() {
       await deleteCourse(deleteTarget.id);
       toast.success('Course deleted');
       setDeleteTarget(null);
-      bumpSettings();
       refetch();
     } catch (err) {
       toast.error(getErrorMessage(err));

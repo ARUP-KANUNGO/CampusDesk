@@ -34,8 +34,11 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 export function getErrorMessage(err: unknown): string {
   if (err && typeof err === 'object' && 'message' in err) {
     const msg = String((err as { message: unknown }).message);
-    if (msg.includes('duplicate key') && msg.includes('students_email_key')) {
+    if (msg.includes('duplicate key') && msg.includes('students_email')) {
       return 'A student with this email already exists.';
+    }
+    if (msg.includes('violates foreign key constraint')) {
+      return 'This record is still in use by other records and cannot be deleted.';
     }
     if (msg.includes('duplicate key') && msg.includes('students_student_code_key')) {
       return 'A student with this ID already exists.';
