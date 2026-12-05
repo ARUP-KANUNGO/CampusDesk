@@ -1,6 +1,10 @@
+const FORMULA_SAFE = /^\+?[\d\s()-]+$/;
+
 export function csvEscape(value: string): string {
-  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
+  let v = value;
+  if (/^[=+\-@\t\r]/.test(v) && !FORMULA_SAFE.test(v)) v = `'${v}`;
+  if (/[",\n\r]/.test(v)) return `"${v.replace(/"/g, '""')}"`;
+  return v;
 }
 
 export function downloadCsv(filename: string, headers: string[], rows: string[][]): void {

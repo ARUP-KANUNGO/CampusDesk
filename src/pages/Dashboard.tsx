@@ -12,6 +12,7 @@ import { useAsync } from '@/hooks/useAsync';
 import { Card, LoadingBlock, ErrorBlock, Badge } from '@/components/ui';
 import { formatDate, formatDateTime, initials, avatarColor } from '@/utils/format';
 import { useSettings } from '@/hooks/useSettings';
+import { useAuth } from '@/hooks/useAuth';
 
 function StatCard({
   label,
@@ -48,6 +49,8 @@ export default function Dashboard() {
     [],
   );
   const { settings } = useSettings();
+  const { session } = useAuth();
+  const adminName = session?.user.email?.split('@')[0] ?? 'Admin';
 
   if (loading) return <LoadingBlock label="Loading dashboard…" />;
   if (error || !data) return <ErrorBlock message={error ?? 'Failed to load dashboard.'} />;
@@ -61,7 +64,7 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Welcome back, Admin
+          Welcome back, {adminName}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           Here's what's happening at {settings?.institution_name ?? 'your institution'} today.
@@ -166,8 +169,12 @@ export default function Dashboard() {
                   }`}
                 />
                 <p className="flex-1 truncate text-sm text-slate-700">
-                  Student <span className="font-medium">{a.entity_label}</span>{' '}
+                  <span className="capitalize">{a.entity}</span>{' '}
+                  <span className="font-medium">{a.entity_label}</span>{' '}
                   {a.action === 'created' ? 'added' : a.action}
+                  {a.actor_email && (
+                    <span className="text-slate-400"> · by {a.actor_email}</span>
+                  )}
                 </p>
                 <span className="shrink-0 text-xs text-slate-400">{formatDateTime(a.created_at)}</span>
               </li>

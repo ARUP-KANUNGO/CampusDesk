@@ -211,16 +211,20 @@ export interface StudentQueryResult {
   total: number;
 }
 
-function applyStudentFilters(
-  query: any,
-  filters: StudentFilters,
-): any {
+function applyStudentFilters<
+  Q extends { or(filters: string): Q; eq(column: string, value: string): Q },
+>(query: Q, filters: StudentFilters): Q {
   const { search = '', departmentId = '', status = '' } = filters;
   if (search.trim()) {
-    const term = search.trim().replace(/[%,()]/g, '');
-    query = query.or(
-      `full_name.ilike.%${term}%,email.ilike.%${term}%,student_code.ilike.%${term}%`,
-    );
+    const term = search
+      .trim()
+      .slice(0, 100)
+      .replace(/[^\p{L}\p{N}\s@._'+-]/gu, '');
+    if (term) {
+      query = query.or(
+        `full_name.ilike.%${term}%,email.ilike.%${term}%,student_code.ilike.%${term}%`,
+      );
+    }
   }
   if (departmentId) query = query.eq('department_id', departmentId);
   if (status) query = query.eq('status', status);
@@ -359,8 +363,9 @@ export async function findStudentDuplicate(
 export interface ActivityEntry {
   id: string;
   action: 'created' | 'updated' | 'deleted';
-  entity: string;
+  entity: 'student' | 'course' | 'department';
   entity_label: string;
+  actor_email: string | null;
   created_at: string;
 }
 

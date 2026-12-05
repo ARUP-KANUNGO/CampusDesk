@@ -6,12 +6,14 @@ import type { Session } from '@supabase/supabase-js';
 const AuthContext = createContext<{
   session: Session | null;
   loading: boolean;
+  isAdmin: boolean | null;
   signOut: () => void;
-}>({ session: null, loading: true, signOut: () => {} });
+}>({ session: null, loading: true, isAdmin: null, signOut: () => {} });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -28,10 +30,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
+  const userId = session?.user.id;
+
+  useEffect(() => {
+    if (!userId) {
+      setIsAdmin(null);
+      return;
+    }
+    setIsAdmin(null);
+    let cancelled = false;
+    supabase.rpc('is_admin').then(({ data, error }) => {
+      if (!cancelled) setIsAdmin(!error && data === true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   const signOut = () => supabase.auth.signOut();
 
   return (
-    <AuthContext.Provider value={{ session, loading, signOut }}>
+    <AuthContext.Provider value={{ session, loading, isAdmin, signOut }}>
       {children}
     </AuthContext.Provider>
   );

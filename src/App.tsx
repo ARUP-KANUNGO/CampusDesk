@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { SettingsProvider } from '@/hooks/useSettings';
 import Layout from '@/layouts/Layout';
 import Login from '@/pages/Login';
+import AccessDenied from '@/components/AccessDenied';
 import Dashboard from '@/pages/Dashboard';
 import Students from '@/pages/Students';
 import Courses from '@/pages/Courses';
@@ -12,9 +13,9 @@ import Settings from '@/pages/Settings';
 import { Spinner } from '@/components/ui';
 
 function ProtectedRoutes() {
-  const { session, loading } = useAuth();
+  const { session, loading, isAdmin } = useAuth();
 
-  if (loading) {
+  if (loading || (session && isAdmin === null)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <Spinner className="h-8 w-8" />
@@ -22,6 +23,7 @@ function ProtectedRoutes() {
     );
   }
   if (!session) return <Navigate to="/login" replace />;
+  if (isAdmin === false) return <AccessDenied email={session.user.email ?? undefined} />;
   return (
     <SettingsProvider>
       <Routes>
