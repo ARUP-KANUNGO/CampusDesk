@@ -6,7 +6,6 @@ import {
   createDepartment,
   updateDepartment,
   deleteDepartment,
-  getCourses,
   type Department,
 } from '@/services/database';
 import { useAsync, getErrorMessage } from '@/hooks/useAsync';
@@ -24,7 +23,6 @@ import { Field, TextInput } from '@/components/forms';
 const EMPTY_FORM = { name: '', code: '', description: '' };
 
 export default function Departments() {
-  const courses = useAsync(() => getCourses(), []);
   const { data, loading, error, refetch } = useAsync(() => getDepartments(), []);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -130,9 +128,6 @@ export default function Departments() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {(data ?? []).map((d) => {
-            const courseCount = (courses.data ?? []).filter(
-              (c) => c.department_id === d.id,
-            ).length;
             return (
               <Card key={d.id} className="flex flex-col p-5 transition-shadow hover:shadow-md">
                 <div className="flex items-start justify-between">
@@ -172,7 +167,7 @@ export default function Departments() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
                     <BookOpen className="h-3.5 w-3.5 text-amber-500" />
-                    {courseCount} course{courseCount === 1 ? '' : 's'}
+                    {d.course_count ?? 0} course{(d.course_count ?? 0) === 1 ? '' : 's'}
                   </span>
                 </div>
               </Card>

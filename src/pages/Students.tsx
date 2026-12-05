@@ -16,7 +16,6 @@ import { getCourses, getDepartments } from '@/services/database';
 import { StudentProfile } from '@/components/StudentProfile';
 import { downloadCsv } from '@/utils/csv';
 import { useAsync } from '@/hooks/useAsync';
-import { useSettings } from '@/hooks/useSettings';
 import { getErrorMessage } from '@/hooks/useAsync';
 import {
   Card,
@@ -51,7 +50,6 @@ const EMPTY_FORM = {
 type FormValues = typeof EMPTY_FORM;
 
 export default function Students() {
-  const { settings } = useSettings();
   const [filters, setFilters] = useState<StudentFilters>({
     search: '',
     departmentId: '',
@@ -187,7 +185,8 @@ export default function Students() {
       else if (now.getFullYear() - d.getFullYear() > 100)
         errs.date_of_birth = 'Date of birth is not realistic.';
     }
-    if (form.enrollment_date) {
+    if (!form.enrollment_date) errs.enrollment_date = 'Enrollment date is required';
+    else {
       const d = new Date(form.enrollment_date);
       if (Number.isNaN(d.getTime())) errs.enrollment_date = 'Enter a valid date.';
     }
@@ -200,7 +199,7 @@ export default function Students() {
   }
 
   async function handleSave() {
-    if (!validate() || !settings) return;
+    if (!validate()) return;
     setSaving(true);
     const duplicate = await findStudentDuplicate({
       email: form.email.trim().toLowerCase(),
@@ -237,7 +236,7 @@ export default function Students() {
         await updateStudent(editing.id, payload);
         toast.success('Student updated successfully');
       } else {
-        await createStudent(payload, settings as AppSettings);
+        await createStudent(payload);
         toast.success('Student added successfully');
       }
       setFormOpen(false);
@@ -571,9 +570,7 @@ export default function Students() {
               value={form.student_code}
               onChange={(v) => set('student_code', v)}
               placeholder={
-                settings?.auto_generate_student_id
-                  ? 'Auto-generated if left empty'
-                  : 'Enter student ID'
+                'Auto-generated on save'
               }
             />
           </Field>
